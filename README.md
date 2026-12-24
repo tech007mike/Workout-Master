@@ -1,109 +1,82 @@
-# Body Sculpt — GitHub Pages + Supabase accounts
+# Workout-Master / Body Sculpt 2.0
 
-This package adds multi-user login and cross-device cloud sync to the Body Sculpt
-HTML app while preserving the app's existing localStorage-based UI.
+This upgrade preserves the original Supabase project, email/password accounts,
+and the `public.body_sculpt_profiles` table. It adds stable IDs, transactional
+per-account IndexedDB storage, history, routines, calculator and plate options,
+recovery snapshots, and the offline PWA shell.
 
-## Files
+## Run and test
+Serve over HTTPS or localhost, not `file://`:
+```sh
+npm start
+npm run check
+npm test
+npm install --no-save --package-lock=false playwright@1.56.1
+npx playwright install chromium
+node tests/browser.mjs
+```
+The browser test uses a mocked Supabase SDK and disposable accounts, not the live
+database. GitHub Actions runs source and model/storage/cloud tests and a Chromium
+mobile-viewport workflow. Before deploying, test a real Supabase test account
+and Safari/iOS on your configured GitHub Pages origin.
 
-- `body-sculpt-cloud.js` — authentication + per-user cloud synchronization
-- `supabase-setup.sql` — database table and Row Level Security policies
-- `add-to-index.html` — the two script tags to add after your existing script
+## Supabase and migration
 
-## 1. Create the Supabase project
+The existing project URL and browser-safe publishable key are in
+`js/cloud-config.js`. No service-role key is needed or permitted. Existing
+`supabase-setup.sql` defines the original profile table and user-only RLS
+policies; do not rerun it unnecessarily on an existing project. No database
+migration or production record modification is required by this branch.
 
-Create a Supabase project.
+On login v2 fetches that user's profile before making workouts visible. The
+older `schemaVersion: 1` cloud data is migrated in memory to stable IDs, preserving
+weights, reps, group/exercise names, settings and compatible images. A later edit
+or explicit sync writes schemaVersion 2 to the same user row. An account's
+first profile is only created after a successful lookup confirms there is no row.
+Unowned legacy browser records are **not** imported into an account automatically.
+If there are unsynced values from v1, log into the old app, export them and import
+that backup after upgrading. All existing v1 cloud data is read without making
+up historical sessions. Unsupported images or invalid legacy entries are noted.
+V1 backups and v4/v2 local exports are supported; v5 backups include history.
 
-In the SQL Editor, run all of `supabase-setup.sql`.
+**Before deployment:** export backups from the previous app, close old app tabs
+and avoid using the older code after a profile has been upgraded. Older clients
+are unaware of the new schema and can overwrite a cloud row with old data; the
+new client detects conflicting versions but cannot prevent an old client from
+writing. Do not deploy v1 and v2 to the same accounts in parallel.
 
-In Authentication settings, configure email/password authentication the way you
-want. If email confirmation is enabled, users will need to confirm their email
-before their first normal sign-in.
+## Sync and privacy
 
-For GitHub Pages email confirmation links, set your Supabase Auth Site URL /
-allowed redirect URL to your deployed GitHub Pages URL, for example:
+Each authenticated UUID uses a separate IndexedDB database. Sign-out hides the
+workout data and closes that account's local database; a different account
+cannot open it through the UI. Local account caches remain on the device for
+offline/unsynchronized data and are **not encrypted**; avoid shared devices
+where another person has operating-system or developer-tools access.
+Offline use requires a previously cached account and a locally available
+Supabase session/SDK; new login and expired-session refresh require connectivity.
+On online edits, a local transaction commits then a debounced cloud save runs.
+The client compares the server's `updated_at` value before writing; mismatched
+remote changes show an explicit resolution dialog with both backup options.
+No silent last-writer-wins overwrite is performed by v2. The original server
+RLS remains essential; the app does not use admin credentials.
 
-    https://YOUR-GITHUB-USERNAME.github.io/YOUR-REPOSITORY/
+Recovery retains one previous local snapshot before destructive operations.
+Export regular JSON backups and store them safely. Do not rely on local storage
+alone if the device is cleared or lost. Rest timers, charts, completed sets and
+routines are part of the migrated application, but old latest-value data is not
+fabricated into workout history.
 
-## 2. Get the browser-safe project values
+## PWA and calculator
 
-From Supabase project settings/API, copy:
+The app shell is cached for offline reload after first successful access on
+HTTPS/localhost; the Supabase browser SDK is cached too. Authentication/API
+responses and remote images are never cached by the service worker. Installation
+varies by browser. The shared calculator estimates 1RM, supports configurable
+rounding and equipment/plates, and applies plans by exercise ID. Only actual
+completed rows enter history. The dark/gold layout has explicit edit controls,
+keyboard focus handling, responsive set rows and accessible form labels.
 
-- Project URL
-- Publishable key (or browser-safe anon key for an older project)
-
-Open `body-sculpt-cloud.js` and replace:
-
-    YOUR_SUPABASE_PROJECT_URL
-    YOUR_SUPABASE_PUBLISHABLE_KEY
-
-Never place a service-role/secret key in this JavaScript file.
-
-## 3. Add cloud sync to your existing HTML
-
-Keep the Body Sculpt code you already have.
-
-At the bottom of the HTML, after your existing large script, add:
-
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./body-sculpt-cloud.js"></script>
-
-Put `body-sculpt-cloud.js` beside `index.html` in the same GitHub repository.
-
-## 4. Publish with GitHub Pages
-
-A simple repository layout is:
-
-    index.html
-    body-sculpt-cloud.js
-
-In GitHub:
-
-1. Open the repository.
-2. Settings -> Pages.
-3. Deploy from a branch.
-4. Choose the branch containing the files (normally `main`) and `/ (root)`.
-5. Save.
-
-## What happens to existing workout data?
-
-On the first login for an account, if that account has no cloud row yet, the
-current Body Sculpt data in that browser becomes the initial cloud profile.
-
-That means you can open the upgraded site in the browser that already contains
-your workout data, create/sign in to your account, and it will become that
-account's starting data.
-
-Afterward, if you log into the same account on another device, cloud data is
-loaded into that device.
-
-## Switching between users
-
-Use Log Out. The script:
-
-1. saves the current account,
-2. signs it out,
-3. clears Body Sculpt's local cache,
-4. reloads behind the login screen.
-
-That prevents the next person from seeing the previous person's cached workout
-profile.
-
-## Sync behavior
-
-The existing app still writes immediately to localStorage for responsiveness.
-
-The cloud script schedules a Supabase save shortly after:
-- weight/reps edits,
-- app data changes,
-- grid/settings changes.
-
-There is also a `Save Now` button in the account bar.
-
-## Image note
-
-Your current app converts uploaded images into base64 Data URLs and stores them
-inside `APP`. This cloud layer preserves that behavior, so small images can sync,
-but large/many uploads can make the JSON payload large.
-
-A production upgrade should upload image files to Supabase Storage and store only
-their URLs in `APP`.
+The v2 implementation is modular under `js/` with styles in `css/`.
+The old `body-sculpt-cloud-configured.js` filename is retained as a compatibility
+notice; its project configuration is now in `js/cloud-config.js`, and
+authentication and sync code live in `js/cloud.js` and `js/app.js`.
