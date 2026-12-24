@@ -73,8 +73,7 @@ HTTPS/localhost; the Supabase browser SDK is cached too. Authentication/API
 responses and remote images are never cached by the service worker. Installation
 varies by browser. The shared calculator estimates 1RM, supports configurable
 rounding and equipment/plates, and applies plans by exercise ID. Only actual
-completed rows enter history. The dark/gold layout has explicit edit controls,
-keyboard focus handling, responsive set rows and accessible form labels.
+completed rows enter history. The dark/gold layout restores the uncluttered muscle-group grid and press-and-hold Edit/Delete controls. Groups also have keyboard-accessible options (Shift+F10 or Muscle Group List). Account, sync, layout and backup tools live in Settings; exercise options are tucked into a compact menu.
 
 The v2 implementation is modular under `js/` with styles in `css/`.
 The old `body-sculpt-cloud-configured.js` filename is retained as a compatibility
