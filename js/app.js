@@ -14,7 +14,7 @@ function bindPageSwipes(){
   let start=null,suppressUntil=0;
   const current=()=>!$('workoutPage').hidden?'home':!$('plateCalculatorPage').hidden?'calculator':null;
   main.addEventListener('pointerdown',e=>{
-    start=null;const page=current();
+    start=null;suppressUntil=0;const page=current();
     if(e.pointerType!=='touch'||!e.isPrimary||!page||main.inert||main.hidden||tileRevealed||e.target.closest('input,select,textarea,summary,.tile-actions,button:not(.tile-open)'))return;
     // Avoid competing with the browser's edge-back gesture.
     if(e.clientX<20||e.clientX>window.innerWidth-20)return;
