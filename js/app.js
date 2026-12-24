@@ -159,7 +159,7 @@ function editSets(gid,eid){
 function buildPlateCalculator(){
   const root=$('plateCalculatorRoot'),card=el('div','plate-calculator-card');
   const target=field('Target weight (lb)','number',135,{min:0,max:10000,step:'any',inputmode:'decimal'});
-  const type=selectField('Equipment',[['barbell','Barbell'],['machine','Plate-loaded machine']],'barbell');
+  const type=selectField('Equipment',[['barbell','Barbell'],['machine','Plate-loaded machine']],'barbell');type.input.setAttribute('aria-label','Equipment');
   const bar=field('Empty bar weight (lb)','number',DEFAULT_EQUIPMENT.barWeight,{min:0,max:1000,step:'any',inputmode:'decimal'});
   const plates=field('Available plates (lb, comma separated)','text',DEFAULT_EQUIPMENT.plates.join(', '));
   const custom=el('details','plate-custom');custom.append(el('summary','','Available plate sizes'),plates.wrap);
