@@ -1,4 +1,4 @@
-const CACHE='workout-master-shell-v2.1.0';
+const CACHE='workout-master-shell-v2.2.0';
 const SDK='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 const SHELL=['./','./index.html','./css/styles.css','./js/app.js','./js/model.js','./js/storage.js','./js/calculator.js','./js/cloud.js','./js/cloud-config.js','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(async cache=>{await cache.addAll(SHELL);await cache.add(new Request(SDK,{mode:'cors'})).catch(()=>{});})));

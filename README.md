@@ -72,7 +72,7 @@ The app shell is cached for offline reload after first successful access on
 HTTPS/localhost; the Supabase browser SDK is cached too. Authentication/API
 responses and remote images are never cached by the service worker. Installation
 varies by browser. The shared calculator estimates 1RM, supports configurable
-rounding and equipment/plates, and applies plans by exercise ID. Only actual
+rounding, and applies plans by exercise ID. Swipe left on Home to open the standalone plate calculator, swipe right to return, or use the Calculator and Home buttons. Plate calculations never change workout data; exercise rows show only set, reps, weight and (during a workout) completion. Only actual
 completed rows enter history. The dark/gold layout restores the uncluttered muscle-group grid and press-and-hold Edit/Delete controls. Groups also have keyboard-accessible options (Shift+F10 or Muscle Group List). Account, sync, layout and backup tools live in Settings; exercise options are tucked into a compact menu.
 
 The v2 implementation is modular under `js/` with styles in `css/`.
