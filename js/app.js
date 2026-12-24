@@ -6,12 +6,18 @@ import {calculate,number,plateBreakdown} from './calculator.js';
 const $=id=>document.getElementById(id), main=$('mainContent'),header=$('homeHeader'),panel=$('panel'),modal=$('modal');
 let client,cloud,account,accountEpoch=0,accountLoading=false;
 let store,state,activeGroup=null,modalReturn=null,panelReturn=null,installPrompt=null,channel=null;
-let busy=false;
+let busy=false,tileRevealed=null,noticeTimer=null;
+function showHome(){hideTileActions();$('settingsPage').hidden=true;$('workoutPage').hidden=false;$('settingsBtn').setAttribute('aria-expanded','false');$('addGroup').hidden=false;}
+function showSettings(){hideTileActions();$('workoutPage').hidden=true;$('settingsPage').hidden=false;$('settingsBtn').setAttribute('aria-expanded','true');$('addGroup').hidden=true;$('settingsBack').focus();}
+function hideTileActions(){if(tileRevealed){tileRevealed.querySelector('.tile-actions').hidden=true;tileRevealed.classList.remove('show-actions');tileRevealed=null;}}
+function revealTile(tile){hideTileActions();tileRevealed=tile;tile.querySelector('.tile-actions').hidden=false;tile.classList.add('show-actions');}
+// Long-press a tile without opening it on release. Movement cancels the gesture.
+function hold(target,onHold){let timer=null,origin=null,triggered=false,reset=null;const cancel=()=>{clearTimeout(timer);timer=null;origin=null};const fire=()=>{cancel();triggered=true;onHold();clearTimeout(reset);reset=setTimeout(()=>triggered=false,1200)};target.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;cancel();triggered=false;origin={x:e.clientX,y:e.clientY};timer=setTimeout(fire,550)});target.addEventListener('pointermove',e=>{if(origin&&Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>10)cancel()});for(const event of ['pointerup','pointercancel','pointerleave'])target.addEventListener(event,cancel);target.addEventListener('contextmenu',e=>{e.preventDefault();if(!triggered)fire()});target.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();fire()}});target.addEventListener('click',e=>{if(triggered){e.preventDefault();e.stopImmediatePropagation();triggered=false;clearTimeout(reset)}},true);}
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n}
 function button(text,fn,cls=''){const b=el('button',cls,text);b.type='button';b.addEventListener('click',fn);return b}
 function field(label,type,value='',attrs={}){const wrap=el('label','field',label),input=document.createElement('input');input.type=type;if(type!=='file')input.value=value??'';for(const [k,v] of Object.entries(attrs))input.setAttribute(k,v);wrap.append(input);return {wrap,input}}
 function selectField(label,options,value){const wrap=el('label','field',label),input=document.createElement('select');for(const [v,t] of options){const o=el('option','',t);o.value=v;input.append(o)}input.value=value;wrap.append(input);return {wrap,input}}
-function say(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);if(error&&!modal.hidden){const node=modal.querySelector('.form-error');if(node)node.textContent=message}}
+function say(message,error=false){const s=$('status');s.textContent=message;s.classList.toggle('error',error);clearTimeout(noticeTimer);const quiet=/^(Ready\.|Saved\.|Set saved\.|Workout started\.)/.test(message);s.classList.toggle('notice',error||!quiet);if(!error)noticeTimer=setTimeout(()=>s.classList.remove('notice'),2500);if(error&&!modal.hidden){const node=modal.querySelector('.form-error');if(node)node.textContent=message}}
 function fail(e){console.error(e);say(e?.message||'Something went wrong. Your previous saved data is unchanged.',true)}
 function byId(gid){const g=state.groups.find(g=>g.id===gid);if(!g)throw new Error('Group no longer exists.');return g}
 function draftGroup(s,gid){const g=s.groups.find(g=>g.id===gid);if(!g)throw new Error('Group no longer exists.');return g}
@@ -32,53 +38,73 @@ function showModal(title,contents,actions=[]){
   modal.hidden=false;$('modalOverlay').hidden=false;setLayers();modal.scrollTop=0;modal.focus();
 }
 function closeModal(){modal.hidden=true;$('modalOverlay').hidden=true;setLayers();if(modalReturn?.isConnected)modalReturn.focus();else if(!panel.hidden)panel.querySelector('button')?.focus();modalReturn=null}
-function closePanel(){if(!modal.hidden)closeModal();panel.hidden=true;$('panelOverlay').hidden=true;activeGroup=null;setLayers();if(panelReturn?.isConnected)panelReturn.focus();else $('addGroup').focus();panelReturn=null}
-function openPanel(gid){if(panel.hidden)panelReturn=document.activeElement;activeGroup=gid;panel.hidden=false;$('panelOverlay').hidden=false;renderPanel();setLayers();panel.querySelector('button')?.focus()}
+function closePanel(){hideTileActions();if(!modal.hidden)closeModal();panel.hidden=true;$('panelOverlay').hidden=true;activeGroup=null;setLayers();if(panelReturn?.isConnected)panelReturn.focus();else $('addGroup').focus();panelReturn=null}
+function openPanel(gid){hideTileActions();showHome();if(panel.hidden)panelReturn=document.activeElement;activeGroup=gid;panel.hidden=false;$('panelOverlay').hidden=false;renderPanel();setLayers();panel.querySelector('button')?.focus()}
 function render(){
-  if(!state)return;document.documentElement.style.setProperty('--cols',String(state.gridCols));$('gridToggleBtn').textContent='Grid: '+state.gridCols+' Across';
-  const root=$('groupsRoot');root.replaceChildren();for(const g of visibleGroups()){
-    const tile=el('div','thumbnail-container'),open=button('',()=>openPanel(g.id),'tile-open');open.setAttribute('aria-label','Open '+g.name);const fallback=el('div','tile-fallback',g.name.slice(0,2).toUpperCase());fallback.setAttribute('aria-hidden','true');open.append(fallback);const im=image(g.img);if(im)open.append(im);open.append(el('div','label',g.name));
-    const actions=el('div','tile-actions');const edit=button('✎',()=>editEntity(g.id),'icon-btn');edit.setAttribute('aria-label','Edit '+g.name);const del=button('×',()=>deleteEntity(g.id),'icon-btn danger');del.setAttribute('aria-label','Delete '+g.name);actions.append(edit,del);tile.append(open,actions);root.append(tile);
+  if(!state)return;hideTileActions();document.documentElement.style.setProperty('--cols',String(state.gridCols));$('gridToggleBtn').textContent='Grid: '+state.gridCols+' Across';
+  const root=$('groupsRoot');root.replaceChildren();
+  for(const g of visibleGroups()){
+    const tile=el('article','thumbnail-container');const open=button('',()=>{if(tileRevealed===tile){hideTileActions();return}openPanel(g.id)},'tile-open');
+    open.setAttribute('aria-label','Open '+g.name);open.setAttribute('aria-description','Press and hold for group options.');
+    const im=image(g.img);if(im){open.classList.add('has-image');open.append(im);im.addEventListener('error',()=>open.classList.remove('has-image'))}
+    open.append(el('div','label',g.name));
+    const actions=el('div','tile-actions');actions.hidden=true;
+    const edit=button('Edit',()=>{hideTileActions();editEntity(g.id)},'icon-btn');edit.setAttribute('aria-label','Edit '+g.name);
+    const del=button('Delete',()=>{hideTileActions();deleteEntity(g.id)},'icon-btn danger');del.setAttribute('aria-label','Delete '+g.name);
+    actions.append(edit,del);tile.append(open,actions);hold(open,()=>revealTile(tile));root.append(tile);
   }
-  if(!root.children.length)root.append(el('p','muted','No muscle groups in this view. Add a group or edit your routine.'));
+  if(!root.children.length)root.append(el('p','empty-state','No muscle groups yet.'));
   renderSessionBar();if(activeGroup){if(state.groups.some(g=>g.id===activeGroup))renderPanel();else closePanel()}
 }
 function renderSessionBar(){
   const bar=$('sessionBar');bar.replaceChildren();
-  if(state.session){bar.append(el('span','',state.session.name+' · In progress'),button('Finish',()=>guarded(async()=>{await commit(s=>finishSession(s),{snapshot:true});say('Workout saved to history.')})),button('Discard',()=>{if(confirm('Discard completion marks for this session? Recorded weights and reps stay.'))guarded(()=>commit(s=>{s.session=null;for(const g of s.groups)for(const e of g.exercises)for(const t of e.sets)t.completed=false},{snapshot:true}))}));}
-  else bar.append(el('span','muted','Ready for your next workout?'),button('Start workout',()=>newSession()));
+  if(state.session){
+    const discard=button('⋯',()=>showModal('Workout options',[el('p','muted','Discard this session without removing your saved weights and reps?')],[button('Discard workout',()=>guarded(async()=>{await commit(s=>{s.session=null;for(const g of s.groups)for(const e of g.exercises)for(const t of e.sets)t.completed=false},{snapshot:true});closeModal()}),'danger')]),'icon-control');discard.setAttribute('aria-label','Workout options');
+    bar.append(el('span','session-title',state.session.name),button('Finish',()=>guarded(async()=>{await commit(s=>finishSession(s),{snapshot:true});say('Workout saved to history.')}),'primary'),discard);
+  }else bar.append(button('Start workout',()=>newSession(),'primary start-workout'));
+}
+function exerciseMenu(gid,eid){
+  const e=exercise(state,gid,eid),list=el('div','menu-list');
+  list.append(button('Edit exercise',()=>editEntity(gid,eid),'menu-row'),button('Edit Sets',()=>editSets(gid,eid),'menu-row'),button('Calculator',()=>calculator(gid,eid),'menu-row'),button('Equipment',()=>equipmentForm(gid,eid),'menu-row'),button('Delete exercise',()=>deleteEntity(gid,eid),'menu-row danger'));
+  showModal(e.name,[list]);
 }
 function renderPanel(){
   const g=byId(activeGroup),scroll=panel.scrollTop;panel.replaceChildren();
-  const head=el('div','panel-header'),title=el('h2','panel-title',g.name);title.id='panelTitle';const a=el('div','panel-actions');a.append(button('+ Add Exercise',()=>editEntity(g.id,null,true)),button('Close',closePanel,'danger'));head.append(title,a);panel.append(head);
+  const head=el('div','panel-header'),title=el('h2','panel-title',g.name);title.id='panelTitle';
+  const back=button('‹',closePanel,'icon-control');back.setAttribute('aria-label','Close');const add=button('+',()=>editEntity(g.id,null,true),'icon-control');add.setAttribute('aria-label','Add Exercise');head.append(back,title,add);panel.append(head);
   const list=state.session?.exerciseIds?g.exercises.filter(e=>state.session.exerciseIds.includes(e.id)):g.exercises;
-  if(!list.length)panel.append(el('p','muted','No exercises yet. Add an exercise to get started.'));
-  for(const e of list){const card=el('article','exercise-card');const im=image(e.img,e.name);if(im)card.append(im);card.append(el('h3','exercise-title',e.name));const actions=el('div','exercise-actions');
-    actions.append(button('Edit',()=>editEntity(g.id,e.id)),button('Edit Sets',()=>editSets(g.id,e.id)),button('Calculator',()=>calculator(g.id,e.id)),button('Equipment',()=>equipmentForm(g.id,e.id)),button('Delete',()=>deleteEntity(g.id,e.id),'danger'));card.append(actions);
+  if(!list.length){const empty=el('div','empty-state');empty.append(el('p','','No exercises yet.'),button('+ Add Exercise',()=>editEntity(g.id,null,true),'primary'));panel.append(empty)}
+  for(const e of list){
+    const card=el('article','exercise-card'),top=el('div','exercise-head'),im=image(e.img,e.name);
+    if(im)top.append(im);
+    const title=el('h3','exercise-title',e.name),actions=el('div','exercise-actions'),more=button('⋯',()=>exerciseMenu(g.id,e.id),'icon-control exercise-more');more.setAttribute('aria-label','Options for '+e.name);
+    actions.append(button('Sets',()=>editSets(g.id,e.id),'sets-button'),more);top.append(title,actions);hold(title,()=>exerciseMenu(g.id,e.id));card.append(top);
+    const labels=el('div','chart-head');labels.append(el('span','','SET'),el('span','','REPS'),el('span','','LB'));if(state.session)labels.append(el('span','','✓'));card.append(labels);
+    if(e.equipment.type==='barbell'||e.equipment.type==='dumbbell')card.append(el('p','equipment-note',e.equipment.type==='barbell'?'Plate counts per side · '+e.equipment.barWeight+' lb bar':'Weight per dumbbell'));
     for(const t of e.sets)card.append(setChart(g,e,t));panel.append(card);
   }panel.scrollTop=scroll;
 }
 function setChart(g,e,t){
-  const wrap=el('div','chart-wrapper'),chart=el('div','chart'),label=el('div','cell chart-label',t.label);
+  const wrap=el('div','chart-wrapper'),chart=el('div','chart'+(state.session?' active-session':'')),label=el('div','cell chart-label',t.label);
   const rep=el('input','rep-input'),weight=el('input','weight-input');for(const [i,name,value,max,step] of [[rep,'Reps',t.reps,1000,1],[weight,'Weight (lb)',t.weight,10000,'any']]){i.type='number';i.min=0;i.max=max;i.step=step;i.value=value??'';i.placeholder=name;i.setAttribute('aria-label',e.name+' '+t.label+' '+name);i.inputMode=name==='Reps'?'numeric':'decimal'}
   const r=el('div','cell editable'),w=el('div','cell editable');r.classList.add('reps-cell');w.classList.add('weight-cell');r.append(rep);w.append(weight);chart.append(label,r,w);
-  const plateCells=el('div','plate-grid');const footer=el('div','set-footer'),info=el('span','muted');const done=button(t.completed?'✓ Complete':'Mark complete',()=>guarded(async()=>{
+  const plateCells=el('div','plate-grid');const info=el('span','plate-info');const done=button(t.completed?'✓':'○',()=>guarded(async()=>{
     if(!state.session)throw new Error('Start a workout before marking sets complete.');if(state.session.exerciseIds&&!state.session.exerciseIds.includes(e.id))throw new Error('This exercise is not in the active routine.');
     const values=read();const next=!exercise(state,g.id,e.id).sets.find(x=>x.id===t.id)?.completed;
     if(next&&(values.weight===null||values.reps===null||values.reps<1))throw new Error('Enter valid weight and at least one rep before marking complete.');
     await commit(s=>{if(!s.session||s.session.exerciseIds&&!s.session.exerciseIds.includes(e.id))throw new Error('The active workout has changed.');const row=exercise(s,g.id,e.id).sets.find(x=>x.id===t.id);if(!row)throw new Error('Set no longer exists.');Object.assign(row,values,{completed:next})},{},false);
-    done.textContent=next?'✓ Complete':'Mark complete';done.classList.toggle('done',next);done.setAttribute('aria-pressed',String(next));if(next&&e.calculator.rest>0)startTimer(e.calculator.rest);say('Set saved.');
-  }),t.completed?'done':'');done.setAttribute('aria-pressed',String(t.completed));
+    done.textContent=next?'✓':'○';done.setAttribute('aria-label',next?'✓ Complete':'Mark complete');done.classList.toggle('done',next);done.setAttribute('aria-pressed',String(next));if(next&&e.calculator.rest>0)startTimer(e.calculator.rest);say('Set saved.');
+  }),t.completed?'complete-button done':'complete-button');done.setAttribute('aria-pressed',String(t.completed));done.setAttribute('aria-label',t.completed?'✓ Complete':'Mark complete');
   function read(){if(rep.validity.badInput||weight.validity.badInput)throw new Error('Enter valid numbers.');return {reps:rep.value===''?null:number(rep.value,0,1000,'Reps',true),weight:weight.value===''?null:number(weight.value,0,10000,'Weight')}}
-  function preview(){plateCells.replaceChildren();try{const v=read();if(v.weight===null){info.textContent='Enter a weight for plate breakdown.';return}
-    const data=plateBreakdown(v.weight,e.equipment);for(const p of data.counts)plateCells.append(el('span','cell plate'+(p.count?' active':''),p.plate+' × '+p.count));info.textContent=data.label+(data.remainder?' · '+data.remainder+' lb unmatched':'');
-  }catch(err){info.textContent=err.message}}
+  function preview(){plateCells.replaceChildren();try{const v=read();if(v.weight===null){plateCells.hidden=true;info.textContent='';info.hidden=true;return}
+    const data=plateBreakdown(v.weight,e.equipment);plateCells.hidden=!data.counts.length;for(const p of data.counts)plateCells.append(el('span','cell plate'+(p.count?' active':''),p.plate+' × '+p.count));info.textContent=data.remainder?data.remainder+' lb unmatched':data.label==='Below unloaded bar weight'?data.label:'';info.hidden=!info.textContent;
+  }catch(err){info.textContent=err.message;info.hidden=false;plateCells.hidden=true}}
   function save(input){return async()=>{try{const values=read();const old=exercise(state,g.id,e.id).sets.find(x=>x.id===t.id);if(!old)throw new Error('Set removed.');
     await commit(s=>{const row=exercise(s,g.id,e.id).sets.find(x=>x.id===t.id);if(!row)throw new Error('Set removed.');Object.assign(row,values,{completed:false})},{},false);
-    done.textContent='Mark complete';done.classList.remove('done');done.setAttribute('aria-pressed','false');preview();say('Saved.');
+    done.textContent='○';done.setAttribute('aria-label','Mark complete');done.classList.remove('done');done.setAttribute('aria-pressed','false');preview();say('Saved.');
   }catch(err){fail(err);const row=exercise(state,g.id,e.id).sets.find(x=>x.id===t.id);if(row){rep.value=row.reps??'';weight.value=row.weight??''}preview()}}}
   rep.addEventListener('input',preview);weight.addEventListener('input',preview);rep.addEventListener('change',save(rep));weight.addEventListener('change',save(weight));
-  footer.append(info,done);chart.append(plateCells);wrap.append(chart,footer);preview();return wrap;
+  if(state.session)chart.append(done);chart.append(plateCells,info);wrap.append(chart);preview();return wrap;
 }
 async function compress(file){
   if(!file||!/^image\/(jpeg|png|webp|gif|avif|heic|heif)$/.test(file.type)||file.size>30_000_000)throw new Error('Choose a supported image under 30 MB.');
@@ -127,7 +153,7 @@ function equipmentForm(gid,eid){
 }
 function groupList(){
   const list=el('div','gl-list'),mode=selectField('Sort order',[['user','User order'],['alpha','Alphabetical']],state.sort);
-  function draw(){list.replaceChildren();const groups=state.sort==='alpha'?[...state.groups].sort((a,b)=>a.name.localeCompare(b.name)):state.groups;groups.forEach((g,i)=>{const row=el('div','gl-item');row.append(el('span','name',g.name));if(state.sort==='user'){for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const b=button(text,()=>guarded(async()=>{await commit(s=>{const n=s.groups.findIndex(x=>x.id===g.id),target=n+direction;if(n>=0&&target>=0&&target<s.groups.length)[s.groups[n],s.groups[target]]=[s.groups[target],s.groups[n]]});draw()}));b.setAttribute('aria-label','Move '+g.name+(direction<0?' up':' down'));b.disabled=i+direction<0||i+direction>=groups.length;row.append(b)}}list.append(row)})}
+  function draw(){list.replaceChildren();const groups=state.sort==='alpha'?[...state.groups].sort((a,b)=>a.name.localeCompare(b.name)):state.groups;groups.forEach((g,i)=>{const row=el('div','gl-item');row.append(el('span','name',g.name));if(state.sort==='user'){for(const [direction,text] of [[-1,'↑'],[1,'↓']]){const b=button(text,()=>guarded(async()=>{await commit(s=>{const n=s.groups.findIndex(x=>x.id===g.id),target=n+direction;if(n>=0&&target>=0&&target<s.groups.length)[s.groups[n],s.groups[target]]=[s.groups[target],s.groups[n]]});draw()}));b.setAttribute('aria-label','Move '+g.name+(direction<0?' up':' down'));b.disabled=i+direction<0||i+direction>=groups.length;row.append(b)}}const options=button('⋯',()=>showModal(g.name,[el('p','muted','Manage muscle group')],[button('Edit',()=>editEntity(g.id)),button('Delete',()=>deleteEntity(g.id),'danger')]),'icon-control');options.setAttribute('aria-label','Options for '+g.name);row.append(options);list.append(row)})}
   mode.input.addEventListener('change',()=>guarded(async()=>{await commit(s=>s.sort=mode.input.value);draw()}));draw();showModal('Muscle Group List',[mode.wrap,list]);
 }
 function newSession(routine=null){
@@ -159,29 +185,33 @@ function stopTimer(){clearInterval(timerInterval);timerInterval=null;$('timer').
 async function exportData(){const latest=await store.read('current');const blob=new Blob([JSON.stringify(makeBackup(latest),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='body-sculpt-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Backup exported.')}
 async function importData(file){if(!file||file.size>100_000_000)throw new Error('Choose a JSON backup under 100 MB.');const raw=JSON.parse(await file.text()),parsed=parseBackup(raw);const warnings=parsed.migrationNotes.length?' Review migration notes: '+parsed.migrationNotes.join(' '):'';
   if(!confirm('Import '+parsed.groups.length+' groups and '+parsed.history.length+' workout sessions? Current data will be saved to Recovery.'+warnings))return;
-  state=await store.replace(makeBackup(parsed));cloud?.schedule();channel?.postMessage('update');closePanel();render();say('Import complete.'+warnings);}
-async function recovery(){const meta=await store.read('recoveryMeta'),prev=await store.read('recovery');showModal('Recovery',[el('p','muted',meta?'Snapshot from '+new Date(meta.date).toLocaleString():'Initial migration or starting snapshot.'),el('p','',prev?prev.groups.length+' groups · '+prev.history.length+' saved sessions':'No snapshot available.'),...state.migrationNotes.map(n=>el('p','recovery-note',n))],[button('Restore snapshot',()=>guarded(async()=>{if(!confirm('Restore the recovery snapshot? Your current data will become the next recovery snapshot.'))return;state=await store.recover();cloud?.schedule();channel?.postMessage('update');closeModal();closePanel();render();say('Recovery snapshot restored.')}))]);}
+  state=await store.replace(makeBackup(parsed));cloud?.schedule();channel?.postMessage('update');closePanel();showHome();render();say('Import complete.'+warnings);}
+async function recovery(){const meta=await store.read('recoveryMeta'),prev=await store.read('recovery');showModal('Recovery',[el('p','muted',meta?'Snapshot from '+new Date(meta.date).toLocaleString():'Initial migration or starting snapshot.'),el('p','',prev?prev.groups.length+' groups · '+prev.history.length+' saved sessions':'No snapshot available.'),...state.migrationNotes.map(n=>el('p','recovery-note',n))],[button('Restore snapshot',()=>guarded(async()=>{if(!confirm('Restore the recovery snapshot? Your current data will become the next recovery snapshot.'))return;state=await store.recover();cloud?.schedule();channel?.postMessage('update');closeModal();closePanel();showHome();render();say('Recovery snapshot restored.')}))]);}
 function bind(id,fn){$(id).addEventListener('click',fn)}
 function initBindings(){
+  bind('settingsBtn',()=>{if($('settingsPage').hidden)showSettings();else showHome()});bind('settingsBack',()=>{showHome();$('settingsBtn').focus()});$('settingsBtn').setAttribute('aria-expanded','false');
+  document.addEventListener('pointerdown',e=>{if(tileRevealed&&!tileRevealed.contains(e.target))hideTileActions()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tileRevealed){hideTileActions();e.preventDefault()}});
+
   bind('syncBtn',()=>guarded(async()=>{if(!cloud)return;await cloud.sync();state=cloud.store.state??state;if(cloud.conflict)resolveConflict();else if(modal.hidden)render()}));
   bind('logoutBtn',()=>guarded(logout));
 
   bind('addGroup',()=>editEntity());bind('groupList',groupList);bind('gridToggleBtn',()=>guarded(()=>commit(s=>s.gridCols=s.gridCols%3+1)));bind('historyBtn',history);bind('routinesBtn',routines);bind('exportBtn',()=>guarded(exportData));bind('importBtn',()=>$('importFile').click());bind('recoveryBtn',()=>guarded(recovery));
   $('importFile').addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';if(file)guarded(()=>importData(file))});
-  bind('resetBtn',()=>{if(confirm('Reset all Body Sculpt 2.0 groups, workouts and history? A recovery snapshot will be retained.'))guarded(async()=>{await commit(s=>Object.assign(s,initialState()),{snapshot:true});closePanel();say('Reset complete. Recovery snapshot saved.')})});
+  bind('resetBtn',()=>{if(confirm('Reset all Body Sculpt 2.0 groups, workouts and history? A recovery snapshot will be retained.'))guarded(async()=>{await commit(s=>Object.assign(s,initialState()),{snapshot:true});closePanel();showHome();say('Reset complete. Recovery snapshot saved.')})});
   $('modalOverlay').addEventListener('click',closeModal);$('panelOverlay').addEventListener('click',closePanel);
   document.addEventListener('keydown',e=>{const target=!modal.hidden?modal:!panel.hidden?panel:null;if(!target)return;if(e.key==='Escape'){e.preventDefault();target===modal?closeModal():closePanel()}else if(e.key==='Tab'){const nodes=[...target.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')].filter(n=>n.offsetParent!==null);const first=nodes[0],last=nodes.at(-1);if(first&&e.shiftKey&&(document.activeElement===first||!nodes.includes(document.activeElement))){e.preventDefault();last.focus()}else if(last&&!e.shiftKey&&(document.activeElement===last||!nodes.includes(document.activeElement))){e.preventDefault();first.focus()}}});
   bind('timerStop',stopTimer);bind('timerToggle',()=>{if(timerPaused){timerPaused=false;timerEnd=Date.now()+timerRemaining*1000;$('timerToggle').textContent='Pause'}else{drawTimer();timerPaused=true;$('timerToggle').textContent='Resume'}drawTimer()});
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('installBtn').hidden=false});bind('installBtn',async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('installBtn').hidden=true}});
 }
 function authStatus(message){$('authStatus').textContent=message}
-function syncStatus(message){$('syncState').textContent=message}
+function syncStatus(message){$('syncState').textContent=message;const a=$('syncAlert');a.hidden=!/conflict|unavailable|missing|offline/i.test(message);$('settingsBtn').title=a.hidden?'Settings':message}
 function clearAccount(){
   $('authRecoveryBtn')?.remove();accountEpoch++;accountLoading=false;
   channel?.close();channel=null;cloud?.close();cloud=null;store=null;state=null;account=null;
   stopTimer();modal.hidden=true;panel.hidden=true;$('modalOverlay').hidden=true;$('panelOverlay').hidden=true;activeGroup=null;modalReturn=null;panelReturn=null;
   modal.replaceChildren();panel.replaceChildren();$('groupsRoot').replaceChildren();$('sessionBar').replaceChildren();$('accountEmail').textContent='';
-  header.hidden=true;main.hidden=true;setLayers();$('authGate').hidden=false;
+  showHome();header.hidden=true;main.hidden=true;setLayers();$('authGate').hidden=false;
 }
 async function openAccount(user){
   if(!user?.id||accountLoading||account?.id===user.id)return;

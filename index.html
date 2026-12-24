@@ -14,24 +14,47 @@
 </head>
 <body>
 <section id="authGate" class="auth-gate" aria-labelledby="authTitle">
-<h1 id="authTitle">Body Sculpt</h1><p class="muted">Sign in to your workout account.</p>
+<h1 id="authTitle">Body Sculpt<span class="brand-dot" aria-hidden="true"></span></h1>
 <form id="authForm"><label class="field">Email<input id="authEmail" type="email" autocomplete="username" required></label>
 <label class="field">Password<input id="authPassword" type="password" autocomplete="current-password" required></label>
-<div class="auth-actions"><button id="signInBtn" type="submit">Log in</button><button id="signUpBtn" type="button">Create account</button></div>
-<button id="resetPasswordBtn" type="button">Forgot password?</button></form>
+<div class="auth-actions"><button id="signInBtn" class="primary" type="submit">Log in</button><button id="signUpBtn" type="button">Create account</button></div>
+<button id="resetPasswordBtn" class="text-button" type="button">Forgot password?</button></form>
 <div id="authStatus" role="status" aria-live="polite"></div>
 </section>
-<header class="home-header" id="homeHeader" hidden><div><h1>Body Sculpt</h1><p>Build. Track. Progress.</p></div><button id="historyBtn">History &amp; progress</button></header>
+<header class="home-header" id="homeHeader" hidden>
+  <h1>Body Sculpt<span class="brand-dot" aria-hidden="true"></span></h1>
+  <div class="header-actions">
+    <button id="addGroup" class="icon-control" aria-label="Add Muscle Group" title="Add muscle group">+</button>
+    <button id="settingsBtn" class="icon-control" aria-label="Settings" title="Settings"><span aria-hidden="true">⋯</span><span id="syncAlert" class="sync-alert" hidden></span></button>
+  </div>
+</header>
 <main id="mainContent" hidden>
-<section class="account-bar" id="accountBar"><div><strong id="accountEmail"></strong><p id="syncState" class="muted" role="status" aria-live="polite">Connecting…</p></div><div><button id="syncBtn">Sync now</button><button id="logoutBtn">Log out</button></div></section>
-<div id="status" role="status" aria-live="polite"></div>
-<div id="sessionBar" class="session-bar"></div>
-<div id="groupsRoot" aria-label="Muscle groups"></div>
-<div class="controls">
-<button id="addGroup">+ Add Muscle Group</button><button id="groupList">Muscle Group List</button><button id="gridToggleBtn" class="grid-btn">Grid: 3 Across</button>
-<button id="routinesBtn">Routines</button><button id="exportBtn">Export</button><button id="importBtn">Import</button><input type="file" id="importFile" accept="application/json,.json" hidden>
-<button id="recoveryBtn">Recovery</button><button id="installBtn" hidden>Install app</button><button id="resetBtn" class="reset-btn">Reset workout data</button>
-</div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <section id="workoutPage" aria-label="Workout">
+    <div id="groupsRoot" aria-label="Muscle groups"></div>
+    <nav class="workout-dock" aria-label="Workout navigation">
+      <div id="sessionBar" class="session-bar"></div>
+      <div class="dock-links"><button id="routinesBtn">Routines</button><button id="historyBtn">History &amp; progress</button></div>
+    </nav>
+  </section>
+  <section id="settingsPage" hidden aria-labelledby="settingsTitle">
+    <div class="page-title"><button id="settingsBack" class="back-button">‹ Back</button><h2 id="settingsTitle">Settings</h2></div>
+    <section class="settings-section" aria-label="Account">
+      <h3>Account</h3><div class="account-bar" id="accountBar"><strong id="accountEmail"></strong><p id="syncState" class="muted" role="status" aria-live="polite">Connecting…</p></div>
+      <button id="syncBtn" class="settings-row">Sync now <span aria-hidden="true">›</span></button><button id="logoutBtn" class="settings-row">Log out <span aria-hidden="true">›</span></button>
+    </section>
+    <section class="settings-section" aria-label="Workout layout"><h3>Workout layout</h3>
+      <button id="groupList" class="settings-row">Muscle Group List <span aria-hidden="true">›</span></button>
+      <button id="gridToggleBtn" class="settings-row">Grid: 3 Across</button>
+      <button id="installBtn" class="settings-row" hidden>Install app <span aria-hidden="true">›</span></button>
+    </section>
+    <section class="settings-section" aria-label="Backup and recovery"><h3>Data</h3>
+      <button id="exportBtn" class="settings-row">Export <span aria-hidden="true">›</span></button>
+      <button id="importBtn" class="settings-row">Import <span aria-hidden="true">›</span></button><input type="file" id="importFile" accept="application/json,.json" hidden>
+      <button id="recoveryBtn" class="settings-row">Recovery <span aria-hidden="true">›</span></button>
+      <button id="resetBtn" class="settings-row danger">Reset workout data <span aria-hidden="true">›</span></button>
+    </section>
+  </section>
 </main>
 <div class="overlay" id="panelOverlay" hidden></div><section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle" hidden></section>
 <div class="modal-overlay" id="modalOverlay" hidden></div><section id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1" hidden></section>
