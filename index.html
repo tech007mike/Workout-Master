@@ -34,8 +34,12 @@
     <div id="groupsRoot" aria-label="Muscle groups"></div>
     <nav class="workout-dock" aria-label="Workout navigation">
       <div id="sessionBar" class="session-bar"></div>
-      <div class="dock-links"><button id="routinesBtn">Routines</button><button id="historyBtn">History &amp; progress</button></div>
+      <div class="dock-links"><button id="routinesBtn">Routines</button><button id="historyBtn">History &amp; progress</button><button id="plateCalculatorBtn" aria-label="Open plate calculator">Calculator ›</button></div>
     </nav>
+  </section>
+  <section id="plateCalculatorPage" hidden aria-labelledby="plateCalculatorTitle">
+    <div class="page-title"><button id="calculatorBack" class="back-button">‹ Home</button><h2 id="plateCalculatorTitle">Plate calculator</h2></div>
+    <div id="plateCalculatorRoot"></div>
   </section>
   <section id="settingsPage" hidden aria-labelledby="settingsTitle">
     <div class="page-title"><button id="settingsBack" class="back-button">‹ Back</button><h2 id="settingsTitle">Settings</h2></div>

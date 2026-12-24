@@ -2,13 +2,36 @@ import {CloudSync,decodeProfile,accountDatabaseName} from './cloud.js';
 import {Store,openDatabase} from './storage.js';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from './cloud-config.js';
 import {initialState,newGroup,newExercise,exercise,updateSetLabels,applyCalculation,safeImage,makeBackup,parseBackup,startSession,finishSession,progress,uid,clone} from './model.js';
-import {calculate,number,plateBreakdown} from './calculator.js';
+import {calculate,number,plateBreakdown,DEFAULT_EQUIPMENT} from './calculator.js';
 const $=id=>document.getElementById(id), main=$('mainContent'),header=$('homeHeader'),panel=$('panel'),modal=$('modal');
 let client,cloud,account,accountEpoch=0,accountLoading=false;
 let store,state,activeGroup=null,modalReturn=null,panelReturn=null,installPrompt=null,channel=null;
 let busy=false,tileRevealed=null,noticeTimer=null;
-function showHome(){hideTileActions();$('settingsPage').hidden=true;$('workoutPage').hidden=false;$('settingsBtn').setAttribute('aria-expanded','false');$('addGroup').hidden=false;}
-function showSettings(){hideTileActions();$('workoutPage').hidden=true;$('settingsPage').hidden=false;$('settingsBtn').setAttribute('aria-expanded','true');$('addGroup').hidden=true;$('settingsBack').focus();}
+function showHome(){hideTileActions();$('plateCalculatorPage').hidden=true;$('settingsPage').hidden=true;$('workoutPage').hidden=false;$('settingsBtn').setAttribute('aria-expanded','false');$('addGroup').hidden=false;}
+function showSettings(){hideTileActions();$('plateCalculatorPage').hidden=true;$('workoutPage').hidden=true;$('settingsPage').hidden=false;$('settingsBtn').setAttribute('aria-expanded','true');$('addGroup').hidden=true;$('settingsBack').focus();}
+function showPlateCalculator(){hideTileActions();$('workoutPage').hidden=true;$('settingsPage').hidden=true;$('plateCalculatorPage').hidden=false;$('addGroup').hidden=true;$('settingsBtn').setAttribute('aria-expanded','false');if(!$('plateCalculatorRoot').children.length)buildPlateCalculator();$('calculatorBack').focus({preventScroll:true});window.scrollTo(0,0);}
+function bindPageSwipes(){
+  let start=null,suppressUntil=0;
+  const current=()=>!$('workoutPage').hidden?'home':!$('plateCalculatorPage').hidden?'calculator':null;
+  main.addEventListener('pointerdown',e=>{
+    start=null;const page=current();
+    if(e.pointerType!=='touch'||!e.isPrimary||!page||main.inert||main.hidden||tileRevealed||e.target.closest('input,select,textarea,summary,.tile-actions,button:not(.tile-open)'))return;
+    // Avoid competing with the browser's edge-back gesture.
+    if(e.clientX<20||e.clientX>window.innerWidth-20)return;
+    start={id:e.pointerId,x:e.clientX,y:e.clientY,page,time:performance.now()};
+  });
+  main.addEventListener('pointercancel',()=>{start=null});
+  main.addEventListener('pointerup',e=>{
+    const p=start;start=null;if(!p||p.id!==e.pointerId||p.page!==current()||main.inert||tileRevealed)return;
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;
+    if(performance.now()-p.time>900||Math.abs(dx)<65||Math.abs(dx)<Math.abs(dy)*1.65)return;
+    if((p.page==='home'&&dx<0)||(p.page==='calculator'&&dx>0)){
+      suppressUntil=performance.now()+400;
+      if(p.page==='home')showPlateCalculator();else{showHome();$('plateCalculatorBtn').focus({preventScroll:true});window.scrollTo(0,0);}
+    }
+  });
+  main.addEventListener('click',e=>{if(performance.now()<suppressUntil&&e.detail!==0){e.preventDefault();e.stopImmediatePropagation();suppressUntil=0}},true);
+}
 function hideTileActions(){if(tileRevealed){tileRevealed.querySelector('.tile-actions').hidden=true;tileRevealed.classList.remove('show-actions');tileRevealed=null;}}
 function revealTile(tile){hideTileActions();tileRevealed=tile;tile.querySelector('.tile-actions').hidden=false;tile.classList.add('show-actions');}
 // Long-press a tile without opening it on release. Movement cancels the gesture.
@@ -80,7 +103,6 @@ function renderPanel(){
     const title=el('h3','exercise-title',e.name),actions=el('div','exercise-actions'),more=button('⋯',()=>exerciseMenu(g.id,e.id),'icon-control exercise-more');more.setAttribute('aria-label','Options for '+e.name);
     actions.append(button('Sets',()=>editSets(g.id,e.id),'sets-button'),more);top.append(title,actions);hold(title,()=>exerciseMenu(g.id,e.id));card.append(top);
     const labels=el('div','chart-head');labels.append(el('span','','SET'),el('span','','REPS'),el('span','','LB'));if(state.session)labels.append(el('span','','✓'));card.append(labels);
-    if(e.equipment.type==='barbell'||e.equipment.type==='dumbbell')card.append(el('p','equipment-note',e.equipment.type==='barbell'?'Plate counts per side · '+e.equipment.barWeight+' lb bar':'Weight per dumbbell'));
     for(const t of e.sets)card.append(setChart(g,e,t));panel.append(card);
   }panel.scrollTop=scroll;
 }
@@ -88,7 +110,7 @@ function setChart(g,e,t){
   const wrap=el('div','chart-wrapper'),chart=el('div','chart'+(state.session?' active-session':'')),label=el('div','cell chart-label',t.label);
   const rep=el('input','rep-input'),weight=el('input','weight-input');for(const [i,name,value,max,step] of [[rep,'Reps',t.reps,1000,1],[weight,'Weight (lb)',t.weight,10000,'any']]){i.type='number';i.min=0;i.max=max;i.step=step;i.value=value??'';i.placeholder=name;i.setAttribute('aria-label',e.name+' '+t.label+' '+name);i.inputMode=name==='Reps'?'numeric':'decimal'}
   const r=el('div','cell editable'),w=el('div','cell editable');r.classList.add('reps-cell');w.classList.add('weight-cell');r.append(rep);w.append(weight);chart.append(label,r,w);
-  const plateCells=el('div','plate-grid');const info=el('span','plate-info');const done=button(t.completed?'✓':'○',()=>guarded(async()=>{
+  const done=button(t.completed?'✓':'○',()=>guarded(async()=>{
     if(!state.session)throw new Error('Start a workout before marking sets complete.');if(state.session.exerciseIds&&!state.session.exerciseIds.includes(e.id))throw new Error('This exercise is not in the active routine.');
     const values=read();const next=!exercise(state,g.id,e.id).sets.find(x=>x.id===t.id)?.completed;
     if(next&&(values.weight===null||values.reps===null||values.reps<1))throw new Error('Enter valid weight and at least one rep before marking complete.');
@@ -96,15 +118,12 @@ function setChart(g,e,t){
     done.textContent=next?'✓':'○';done.setAttribute('aria-label',next?'✓ Complete':'Mark complete');done.classList.toggle('done',next);done.setAttribute('aria-pressed',String(next));if(next&&e.calculator.rest>0)startTimer(e.calculator.rest);say('Set saved.');
   }),t.completed?'complete-button done':'complete-button');done.setAttribute('aria-pressed',String(t.completed));done.setAttribute('aria-label',t.completed?'✓ Complete':'Mark complete');
   function read(){if(rep.validity.badInput||weight.validity.badInput)throw new Error('Enter valid numbers.');return {reps:rep.value===''?null:number(rep.value,0,1000,'Reps',true),weight:weight.value===''?null:number(weight.value,0,10000,'Weight')}}
-  function preview(){plateCells.replaceChildren();try{const v=read();if(v.weight===null){plateCells.hidden=true;info.textContent='';info.hidden=true;return}
-    const data=plateBreakdown(v.weight,e.equipment);plateCells.hidden=!data.counts.length;for(const p of data.counts)plateCells.append(el('span','cell plate'+(p.count?' active':''),p.plate+' × '+p.count));info.textContent=data.remainder?data.remainder+' lb unmatched':data.label==='Below unloaded bar weight'?data.label:'';info.hidden=!info.textContent;
-  }catch(err){info.textContent=err.message;info.hidden=false;plateCells.hidden=true}}
   function save(input){return async()=>{try{const values=read();const old=exercise(state,g.id,e.id).sets.find(x=>x.id===t.id);if(!old)throw new Error('Set removed.');
     await commit(s=>{const row=exercise(s,g.id,e.id).sets.find(x=>x.id===t.id);if(!row)throw new Error('Set removed.');Object.assign(row,values,{completed:false})},{},false);
-    done.textContent='○';done.setAttribute('aria-label','Mark complete');done.classList.remove('done');done.setAttribute('aria-pressed','false');preview();say('Saved.');
-  }catch(err){fail(err);const row=exercise(state,g.id,e.id).sets.find(x=>x.id===t.id);if(row){rep.value=row.reps??'';weight.value=row.weight??''}preview()}}}
-  rep.addEventListener('input',preview);weight.addEventListener('input',preview);rep.addEventListener('change',save(rep));weight.addEventListener('change',save(weight));
-  if(state.session)chart.append(done);chart.append(plateCells,info);wrap.append(chart);preview();return wrap;
+    done.textContent='○';done.setAttribute('aria-label','Mark complete');done.classList.remove('done');done.setAttribute('aria-pressed','false');say('Saved.');
+  }catch(err){fail(err);const row=exercise(state,g.id,e.id).sets.find(x=>x.id===t.id);if(row){rep.value=row.reps??'';weight.value=row.weight??''}}}}
+  rep.addEventListener('change',save(rep));weight.addEventListener('change',save(weight));
+  if(state.session)chart.append(done);wrap.append(chart);return wrap;
 }
 async function compress(file){
   if(!file||!/^image\/(jpeg|png|webp|gif|avif|heic|heif)$/.test(file.type)||file.size>30_000_000)throw new Error('Choose a supported image under 30 MB.');
@@ -135,6 +154,37 @@ function editSets(gid,eid){
   function draw(){list.replaceChildren();values.forEach((v,i)=>{const f=field('Set '+(i+1)+' label','text',v,{maxlength:100});f.input.addEventListener('input',()=>values[i]=f.input.value);list.append(f.wrap)})}
   count.input.addEventListener('change',()=>{try{const n=number(count.input.value,1,20,'Set count',true);values=Array.from({length:n},(_,i)=>values[i]??'Set '+(i+1));draw()}catch(e){fail(e);count.input.value=values.length}});draw();
   showModal('Edit Sets — '+e.name,[count.wrap,list,el('p','muted','Set values stay attached to their original rows. Removing rows removes their draft values.')],[button('Save',()=>guarded(async()=>{if(values.length<e.sets.length&&!confirm('Remove the extra sets? A recovery snapshot will be saved.'))return;await commit(s=>updateSetLabels(exercise(s,gid,eid),values),{snapshot:true});closeModal();say('Sets saved.')})),button('Calculator',()=>calculator(gid,eid))]);
+}
+// Standalone plate math; inputs are temporary and never change workout data.
+function buildPlateCalculator(){
+  const root=$('plateCalculatorRoot'),card=el('div','plate-calculator-card');
+  const target=field('Target weight (lb)','number',135,{min:0,max:10000,step:'any',inputmode:'decimal'});
+  const type=selectField('Equipment',[['barbell','Barbell'],['machine','Plate-loaded machine']],'barbell');
+  const bar=field('Empty bar weight (lb)','number',DEFAULT_EQUIPMENT.barWeight,{min:0,max:1000,step:'any',inputmode:'decimal'});
+  const plates=field('Available plates (lb, comma separated)','text',DEFAULT_EQUIPMENT.plates.join(', '));
+  const custom=el('details','plate-custom');custom.append(el('summary','','Available plate sizes'),plates.wrap);
+  const output=el('div','plate-result');output.setAttribute('role','status');output.setAttribute('aria-live','polite');
+  card.append(target.wrap,type.wrap,bar.wrap,custom,output);root.append(card);
+  function preview(){
+    output.replaceChildren();bar.wrap.hidden=type.input.value!=='barbell';
+    try{
+      const weight=number(target.input.value,0,10000,'Target weight'),isBar=type.input.value==='barbell',barWeight=isBar?number(bar.input.value,0,1000,'Bar weight'):0;
+      const sizes=plates.input.value.split(',').map(v=>number(v.trim(),.25,1000,'Plate size'));
+      if(sizes.length>40)throw new Error('Enter up to 40 plate sizes.');
+      const data=plateBreakdown(weight,{type:type.input.value,barWeight,plates:sizes});
+      if(isBar&&weight<barWeight){output.append(el('p','plate-warning','Target is below the empty bar weight.'));return;}
+      output.append(el('h3','',isBar?'Plates per side':'Total plates'));
+      const loaded=data.counts.filter(p=>p.count>0),list=el('div','plate-result-list');
+      for(const p of loaded){const row=el('div','plate-result-row');row.append(el('strong','',p.plate+' lb'),el('span','', '× '+p.count));list.append(row)}
+      if(!loaded.length)list.append(el('p','muted','No plates needed.'));
+      output.append(list);
+      const actual=Number((weight-data.remainder*(isBar?2:1)).toFixed(4));
+      output.append(el('p','plate-actual','Loaded weight: '+actual+' lb'));
+      if(data.remainder>0)output.append(el('p','plate-warning','Unmatched: '+Number((weight-actual).toFixed(4))+' lb total'+(isBar?' ('+data.remainder+' lb per side)':'' )+'.'));
+    }catch(err){output.append(el('p','plate-warning',err.message))}
+  }
+  for(const input of [target.input,type.input,bar.input,plates.input])input.addEventListener('input',preview);
+  preview();
 }
 function calculator(gid,eid){
   const e=exercise(state,gid,eid),p=e.calculator,grid=el('div','fields'),fields={};
@@ -189,6 +239,7 @@ async function importData(file){if(!file||file.size>100_000_000)throw new Error(
 async function recovery(){const meta=await store.read('recoveryMeta'),prev=await store.read('recovery');showModal('Recovery',[el('p','muted',meta?'Snapshot from '+new Date(meta.date).toLocaleString():'Initial migration or starting snapshot.'),el('p','',prev?prev.groups.length+' groups · '+prev.history.length+' saved sessions':'No snapshot available.'),...state.migrationNotes.map(n=>el('p','recovery-note',n))],[button('Restore snapshot',()=>guarded(async()=>{if(!confirm('Restore the recovery snapshot? Your current data will become the next recovery snapshot.'))return;state=await store.recover();cloud?.schedule();channel?.postMessage('update');closeModal();closePanel();showHome();render();say('Recovery snapshot restored.')}))]);}
 function bind(id,fn){$(id).addEventListener('click',fn)}
 function initBindings(){
+  bindPageSwipes();bind('plateCalculatorBtn',showPlateCalculator);bind('calculatorBack',()=>{showHome();$('plateCalculatorBtn').focus({preventScroll:true})});
   bind('settingsBtn',()=>{if($('settingsPage').hidden)showSettings();else showHome()});bind('settingsBack',()=>{showHome();$('settingsBtn').focus()});$('settingsBtn').setAttribute('aria-expanded','false');
   document.addEventListener('pointerdown',e=>{if(tileRevealed&&!tileRevealed.contains(e.target))hideTileActions()});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&tileRevealed){hideTileActions();e.preventDefault()}});
@@ -210,7 +261,7 @@ function clearAccount(){
   $('authRecoveryBtn')?.remove();accountEpoch++;accountLoading=false;
   channel?.close();channel=null;cloud?.close();cloud=null;store=null;state=null;account=null;
   stopTimer();modal.hidden=true;panel.hidden=true;$('modalOverlay').hidden=true;$('panelOverlay').hidden=true;activeGroup=null;modalReturn=null;panelReturn=null;
-  modal.replaceChildren();panel.replaceChildren();$('groupsRoot').replaceChildren();$('sessionBar').replaceChildren();$('accountEmail').textContent='';
+  modal.replaceChildren();panel.replaceChildren();$('groupsRoot').replaceChildren();$('sessionBar').replaceChildren();$('plateCalculatorRoot').replaceChildren();$('accountEmail').textContent='';
   showHome();header.hidden=true;main.hidden=true;setLayers();$('authGate').hidden=false;
 }
 async function openAccount(user){
