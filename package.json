@@ -1,0 +1,11 @@
+{
+  "name": "workout-master",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "check": "node --check js/app.js && node --check js/model.js && node --check js/storage.js && node --check js/calculator.js && node --check service-worker.js && node --check js/cloud.js && node --check js/cloud-config.js",
+    "start": "python3 -m http.server 8000"
+  }
+}
